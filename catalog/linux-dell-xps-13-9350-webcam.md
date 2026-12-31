@@ -173,6 +173,28 @@ cargo build --release
 - Run with `~/build/run-camera-pr729.sh` (sets `LD_LIBRARY_PATH` to the v0.7.2 prefix). CLI: `camera list`, `camera photo -o FILE`, `camera video -d SECS -o FILE`.
 - Gotchas: `cargo test` did not compile (37 libcosmic widget-trait errors, unrelated). The app stores native pixels plus an orientation tag, so ffmpeg (which ignores the GStreamer MP4 tag) shows video frames upside down. Use a tag-aware viewer or rotate by 180° to judge.
 
+## Troubleshooting Zoom
+
+### Camera light blinks on and off (seen 2026-11-11)
+- **Cause:** `v4l2loopback` was not loaded after a reboot, so `/dev/video40` was missing and `zoom-camera.service` kept failing and restarting. `/etc/modules-load.d/v4l2loopback.conf` (step 5) had never been created.
+- **Check:** `lsmod | grep v4l2loopback`, `ls /dev/video40` and `cat /etc/modules-load.d/v4l2loopback.conf`. If the file exists but the module is not loaded, check `dkms status` (kernel update).
+- **Fix:** run each command separately:
+```
+sudo modprobe v4l2loopback
+echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
+```
+- Then quit Zoom fully and reopen it. It only lists cameras at launch.
+
+### Microphone is far too quiet (diagnosed 2026-12-02, fix not applied)
+- **Status:** open. The boost below was tested and then reverted. It has not been checked in a Zoom call or made permanent.
+- **Cause:** Zoom opens the correct built-in mic (SoundWire, rt714 codec) and it is not muted, but the signal is very weak: speech is around -65 dBFS even with `rt714 FU02 Capture Volume` at its maximum of 63. The default audio profile leaves `rt714 FU0E Boost` at 0.
+- **Test result:** `FU0E Boost` at 1 (+10 dB, range 0-3) raised a speaker test tone from -42 to -32 dBFS. `rt714 FU0C Boost` only gave about +4 dB.
+- **To try it:** check the card number with `cat /proc/asound/cards` (0 here), then:
+```
+amixer -c0 cset name='rt714 FU0E Boost' 1,1,1,1,1,1,1,1
+```
+- Set all eight values back to 0 to undo it. If it helps in Zoom, `sudo alsactl store` may make it persist (untested; the audio profile could reset it, in which case a WirePlumber or UCM override is needed).
+
 ## Maintenance and gotchas
 - **`apt upgrade` of `pipewire-libcamera`** overwrites the patched plugin. Camera in PipeWire apps (Snapshot, browsers) stops working. Redo step 3. The original plugin is saved as `libspa-libcamera.so.orig`.
 - **Kernel updates:** v4l2loopback is built by DKMS. If the build fails, `/dev/video40` disappears and Zoom goes black. Check `dkms status`.
